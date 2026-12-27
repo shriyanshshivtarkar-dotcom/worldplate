@@ -120,12 +120,12 @@ const dr=$('drop');dr.ondragover=e=>{e.preventDefault();dr.classList.add('over')
 $('clear').onclick=()=>{photo=null;$('prev').hidden=true;run++;$('msg').textContent=''};
 
 const PROMPT='Identify the dish in this photo and give a home recipe. Reply with JSON only: {"isFood":boolean,"name":string,"flag":"emoji","origin":string,"story":"2 sentences","prep":string,"cook":string,"servings":number,"level":"Easy|Medium|Hard","tags":[string],"ingredients":[{"qty":number (0 if to taste),"unit":string,"name":string}],"steps":[string],"tips":string}. Use metric units. Only tag Gluten-Free or Vegetarian when the recipe truly is. If unsure of the dish, say "Possibly" in the name.';
-let key=''; // held in memory only
-const MODEL='gemini-3.5-flash-lite';
+let key=store.get('wp_gemini_key',''); // optional
 async function gemini(parts,json){
-if(!key)throw new Error('nokey');
-const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+MODEL+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:json?{responseMimeType:'application/json'}:{}})});
+const headers={'content-type':'application/json'};if(key)headers['x-goog-api-key']=key;
+const res=await fetch('/api/scan',{method:'POST',headers,body:JSON.stringify({parts,json:!!json})});
 const out=await res.json().catch(()=>({}));
+if(res.status==404||res.status==405)throw new Error('The /api/scan server function isn\u2019t deployed on this site.');
 if(!res.ok)throw new Error('Gemini '+res.status+': '+(out.error?.message||'request failed'));
 const t=(out.candidates?.[0]?.content?.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('');
 if(!t)throw new Error('Gemini returned no answer. Try again.');return t}
@@ -148,7 +148,7 @@ catch(e){if(id==run)$('msg').textContent=e.message=='nofood'?'No dish found. Che
 finally{clearInterval(timer);$('go').disabled=false;if(id==run&&$('out').querySelector('.spin'))$('out').innerHTML=''}}
 
 function panel(kind){const p=$('panel');if(!p.hidden&&p.dataset.k==kind)return p.hidden=true;p.dataset.k=kind;p.hidden=false;
-if(kind=='set'){p.innerHTML='<h3>Settings</h3><p>Paste your free Gemini API key from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. It stays in this tab only, so paste it again after a reload. Never add it to your GitHub files.</p><input type="password" placeholder="Gemini API key" autocomplete="off">';const i=p.querySelector('input');i.value=key;i.oninput=()=>key=i.value.trim()}
+if(kind=='set'){p.innerHTML='<h3>Settings</h3><p>No key is needed when the server has one. You can optionally paste your own Gemini API key. It is saved in this browser until you clear the box.</p><input type="password" placeholder="Gemini API key (optional)" autocomplete="off">';const i=p.querySelector('input');i.value=key;i.oninput=()=>{key=i.value.trim();if(key)store.set('wp_gemini_key',key);else try{localStorage.removeItem('wp_gemini_key')}catch{}}}
 else{p.innerHTML='<h3>Favourites</h3>'+(favs().length?'':'<p>Save a recipe and it will appear here.</p>');favs().forEach(f=>{const b=document.createElement('button');b.textContent=f.name;b.onclick=()=>{run++;show(f)};p.append(b,' ')})}}
 $('setBtn').onclick=()=>panel('set');$('favBtn').onclick=()=>panel('fav');
 </script></body></html>
