@@ -135,9 +135,21 @@ const parts=q?[]:[{inline_data:{mime_type:'image/jpeg',data:data.split(',')[1]}}
 const t=await gemini([...parts,{text:prompt}],true);return JSON.parse((t.replace(/```json|```/gi,'').match(/\{[\s\S]*\}/)?.[0]||t).replace(/,\s*([}\]])/g,'$1'))}
 $('go').onclick=()=>analyse();
 $('find').onclick=()=>{const q=$('q').value.trim();if(!q)return $('q').focus();$('q').value='';cur&&/\?|^(how|can|what|why|is|could|should|do|does|which|when)\b/i.test(q)?ask(q):($('ans').textContent='',analyse(q))};$('q').onkeydown=e=>{if(e.key=='Enter')$('find').click()};
-async function ask(q){const a=$('ans');a.textContent='Thinking…';
-const prompt='Answer briefly in plain text as a careful cooking assistant. Recipe: '+JSON.stringify({...cur,img:undefined})+' Question: '+q;
-try{a.textContent=await gemini([{text:prompt}])}catch(e){a.textContent=e.message=='nokey'?'Paste your Gemini API key under ⚙️ first.':e.message}}
+async function ask(q){
+  const a=$('ans');
+  if(!cur){a.textContent='Search a dish first.';return;}
+  a.textContent='Updating recipe for: '+q+'...';
+  const prompt='You are a recipe editor. Follow this user command strictly: "'+q+'". Update the JSON recipe accordingly (adjust ingredients, quantities, and steps) and return ONLY valid JSON with the exact same keys. Current recipe: '+JSON.stringify(cur);
+  try{
+    const t=await gemini([{text:prompt}],true);
+    const updated=JSON.parse((t.replace(/```json|```/gi,'').match(/\{[\s\S]*\}/)?.[0]||t).replace(/,\s*([}\]])/g,'$1'));
+    cur=updated;
+    show(cur);
+    a.textContent='Done! Recipe updated for: '+q;
+  }catch(e){
+    a.textContent='Could not update recipe. Try again.';
+  }
+}
 async function analyse(q){const id=++run,img=q?null:photo;$('go').disabled=true;$('msg').textContent='';
 const words=['Analysing spices and ingredients…','Tracing the dish’s home country…','Writing out the recipe…'];let n=0;
 const tick=()=>$('out').innerHTML=`<div class="card" style="text-align:center"><span class="spin">🥘</span><h3>${words[n++%3]}</h3></div>`;tick();$('out').scrollIntoView({behavior:'smooth'});const timer=setInterval(tick,2500);
