@@ -132,7 +132,7 @@ if(!t)throw new Error('Gemini returned no answer. Try again.');return t}
 async function recognise(data,q){
 const prompt=q?PROMPT.replace('Identify the dish in this photo','Identify the dish named '+JSON.stringify(q)):PROMPT;
 const parts=q?[]:[{inline_data:{mime_type:'image/jpeg',data:data.split(',')[1]}}];
-const t=await gemini([...parts,{text:prompt}],true);return JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1))}
+const t=await gemini([...parts,{text:prompt}],true);return JSON.parse((t.replace(/```json|```/gi,'').match(/\{[\s\S]*\}/)?.[0]||t).replace(/,\s*([}\]])/g,'$1'))}
 $('go').onclick=()=>analyse();
 $('find').onclick=()=>{const q=$('q').value.trim();if(!q)return $('q').focus();$('q').value='';cur&&/\?|^(how|can|what|why|is|could|should|do|does|which|when)\b/i.test(q)?ask(q):($('ans').textContent='',analyse(q))};$('q').onkeydown=e=>{if(e.key=='Enter')$('find').click()};
 async function ask(q){const a=$('ans');a.textContent='Thinking…';
