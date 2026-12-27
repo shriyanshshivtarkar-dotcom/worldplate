@@ -123,7 +123,7 @@ const PROMPT='Identify the dish in this photo and give a home recipe. Reply with
 let key=store.get('wp_gemini_key',''); // optional
 async function gemini(parts,json){
 const headers={'content-type':'application/json'};if(key)headers['x-goog-api-key']=key;
-const res=await fetch('/api/scan',{method:'POST',headers,body:JSON.stringify({parts,json:!!json})});
+const res=await fetch('/api/scan',{method:'POST',headers,body:JSON.stringify({contents:[{parts}],...(json&&{generationConfig:{responseMimeType:'application/json'}})})});
 const out=await res.json().catch(()=>({}));
 if(res.status==404||res.status==405)throw new Error('The /api/scan server function isn\u2019t deployed on this site.');
 if(!res.ok)throw new Error('Gemini '+res.status+': '+(out.error?.message||'request failed'));
@@ -152,3 +152,4 @@ if(kind=='set'){p.innerHTML='<h3>Settings</h3><p>No key is needed when the serve
 else{p.innerHTML='<h3>Favourites</h3>'+(favs().length?'':'<p>Save a recipe and it will appear here.</p>');favs().forEach(f=>{const b=document.createElement('button');b.textContent=f.name;b.onclick=()=>{run++;show(f)};p.append(b,' ')})}}
 $('setBtn').onclick=()=>panel('set');$('favBtn').onclick=()=>panel('fav');
 </script></body></html>
+
