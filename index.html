@@ -80,7 +80,7 @@ D('Margherita Pizza','🍕','🇮🇹','Naples, Italy','Tomato, mozzarella and b
 'Drain mozzarella well to avoid a soggy centre.')];
 
 let cur,serv,ticks=new Set,done=new Set,photo,stream,sample,run=0;
-window.claude?.use?.('sample').then(s=>sample=s).catch(()=>{});
+const ready=Promise.resolve(window.claude?.use?.('sample')).then(s=>sample=s).catch(()=>{});
 const num=n=>n>=10?Math.round(n):Math.round(n*4)/4||Math.round(n*100)/100;
 const line=i=>(i.qty?num(i.qty*serv/cur.servings)+' '+(i.unit||'')+' ':'')+i.name;
 const favs=()=>store.get('wp_favs',[]);
@@ -126,6 +126,7 @@ $('clear').onclick=()=>{photo=null;$('prev').hidden=true;run++;$('msg').textCont
 const PROMPT='Identify the dish in this photo and give a home recipe. Reply with JSON only: {"isFood":boolean,"name":string,"flag":"emoji","origin":string,"story":"2 sentences","prep":string,"cook":string,"servings":number,"level":"Easy|Medium|Hard","tags":[string],"ingredients":[{"qty":number (0 if to taste),"unit":string,"name":string}],"steps":[string],"tips":string}. Use metric units. Only tag Gluten-Free or Vegetarian when the recipe truly is. If unsure of the dish, say "Possibly" in the name.';
 let key=''; // held in memory only
 async function recognise(data,q){
+if(!key)await ready;
 const prompt=q?PROMPT.replace('Identify the dish in this photo','Identify the dish named '+JSON.stringify(q)):PROMPT;
 if(sample){if(q)return sample.json(prompt);const blob=new Blob([Uint8Array.from(atob(data.split(',')[1]),c=>c.charCodeAt(0))],{type:'image/jpeg'});return sample.json(prompt,{images:[blob]})}
 if(!key)throw new Error('nokey');
@@ -140,7 +141,7 @@ const tick=()=>$('out').innerHTML=`<div class="card" style="text-align:center"><
 try{const r=await recognise(img,q);if(id!=run)return;if(!r.isFood)throw new Error('nofood');
 if(!r.name||!Array.isArray(r.ingredients)||!Array.isArray(r.steps))throw new Error('bad');
 r.servings=+r.servings||2;r.tags=[].concat(r.tags||[]);r.img=img;clearInterval(timer);show(r)}
-catch(e){if(id==run)$('msg').textContent=e.message=='nofood'?'No dish found. Check the name, or try a closer, brighter photo.':e.message=='nokey'?'Recipe lookup isn’t available in this view. Add an API key in settings (self-hosted), or try a sample dish.':e.code=='not_granted'?'Photo analysis needs your permission. Reload the page and allow it.':e.code=='rate_limited'?'Too many requests or a usage limit was reached. Wait a while, then try again.':'The analysis didn’t finish. Details: '+(e.code||e.name)+' – '+e.message}
+catch(e){if(id==run)$('msg').textContent=e.message=='nofood'?'No dish found. Check the name, or try a closer, brighter photo.':e.message=='nokey'?'This view couldn’t connect to Claude. Open the app from its claude.ai link while signed in, reload, and search again. No API key is needed there.':e.code=='not_granted'?'Photo analysis needs your permission. Reload the page and allow it.':e.code=='rate_limited'?'Too many requests or a usage limit was reached. Wait a while, then try again.':'The analysis didn’t finish. Details: '+(e.code||e.name)+' – '+e.message}
 finally{clearInterval(timer);$('go').disabled=false;if(id==run&&$('out').querySelector('.spin'))$('out').innerHTML=''}}
 
 function panel(kind){const p=$('panel');if(!p.hidden&&p.dataset.k==kind)return p.hidden=true;p.dataset.k=kind;p.hidden=false;
