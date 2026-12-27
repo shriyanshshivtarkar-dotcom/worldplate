@@ -78,8 +78,7 @@ D('Margherita Pizza','🍕','🇮🇹','Naples, Italy','Tomato, mozzarella and b
 'Mix flour, water, salt and yeast; knead until smooth.;Cover and let rise 8 hours, then split into 2 balls.;Heat oven and a stone or tray to maximum for 45 minutes.;Stretch dough by hand; top with tomato and torn, drained mozzarella.;Bake until blistered, then add basil and oil.',
 'Drain mozzarella well to avoid a soggy centre.')];
 
-let cur,serv,ticks=new Set,done=new Set,photo,stream,sample,run=0;
-const ready=Promise.resolve(window.claude?.use?.('sample')).then(s=>sample=s).catch(()=>{});
+let cur,serv,ticks=new Set,done=new Set,photo,stream,run=0;
 const num=n=>n>=10?Math.round(n):Math.round(n*4)/4||Math.round(n*100)/100;
 const line=i=>(i.qty?num(i.qty*serv/cur.servings)+' '+(i.unit||'')+' ':'')+i.name;
 const favs=()=>store.get('wp_favs',[]);
@@ -87,9 +86,7 @@ const favs=()=>store.get('wp_favs',[]);
 function addPhoto(r){const f=document.createElement('input');f.type='file';f.accept='image/jpeg,image/png,image/webp';
 f.onchange=()=>{const i=new Image;i.onload=()=>{const k=Math.min(1,600/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);r.img=c.toDataURL('image/jpeg',.82);r.own=true;URL.revokeObjectURL(i.src);
 const l=favs();if(l.some(x=>x.name==r.name))store.set('wp_favs',l.map(x=>x.name==r.name?r:x));if(cur===r)render()};i.onerror=()=>$('msg').textContent='That image couldn’t be opened.';if(f.files[0])i.src=URL.createObjectURL(f.files[0])};f.click()}
-async function draw(r){try{const{text}=await sample('Draw an appetising, detailed top-down illustration of the dish '+JSON.stringify(r.name)+' as served. Reply with only one SVG element with xmlns, viewBox="0 0 200 200", under 3000 characters, no text.');
-const m=text.match(/<svg[\s\S]*<\/svg>/);if(!m||r.own)return;r.img='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(m[0]);if(cur===r)render()}catch{}}
-function show(r){cur=r;serv=r.servings;ticks=new Set;done=new Set;$('panel').hidden=true;render();if(!r.img&&sample)draw(r);$('out').scrollIntoView({behavior:'smooth'})}
+function show(r){cur=r;serv=r.servings;ticks=new Set;done=new Set;$('panel').hidden=true;render();$('out').scrollIntoView({behavior:'smooth'})}
 function render(){const r=cur,saved=favs().some(f=>f.name==r.name);
 $('out').innerHTML=`<article class="card">
 <div class="row" style="gap:20px"><h1>${esc(r.name)}</h1>${r.img?`<img class="hero" src="${esc(r.img)}" alt="Picture of ${esc(r.name)}">`:`<span style="font-size:5rem">${esc(r.emoji||'🍽️')}</span>`}</div><p><b><span class="flag">${esc(r.flag)}</span> ${esc(r.origin)}</b><br>${esc(r.story)}</p>
@@ -124,33 +121,34 @@ $('clear').onclick=()=>{photo=null;$('prev').hidden=true;run++;$('msg').textCont
 
 const PROMPT='Identify the dish in this photo and give a home recipe. Reply with JSON only: {"isFood":boolean,"name":string,"flag":"emoji","origin":string,"story":"2 sentences","prep":string,"cook":string,"servings":number,"level":"Easy|Medium|Hard","tags":[string],"ingredients":[{"qty":number (0 if to taste),"unit":string,"name":string}],"steps":[string],"tips":string}. Use metric units. Only tag Gluten-Free or Vegetarian when the recipe truly is. If unsure of the dish, say "Possibly" in the name.';
 let key=''; // held in memory only
-async function recognise(data,q){
-if(!key)await ready;
-const prompt=q?PROMPT.replace('Identify the dish in this photo','Identify the dish named '+JSON.stringify(q)):PROMPT;
-if(sample){if(q)return sample.json(prompt);const blob=new Blob([Uint8Array.from(atob(data.split(',')[1]),c=>c.charCodeAt(0))],{type:'image/jpeg'});return sample.json(prompt,{images:[blob]})}
+const MODEL='gemini-3.5-flash-lite';
+async function gemini(parts,json){
 if(!key)throw new Error('nokey');
-const res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-sonnet-5-6',max_tokens:4000,messages:[{role:'user',content:[...(q?[]:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:data.split(',')[1]}}]),{type:'text',text:prompt}]}]})});
-if(!res.ok)throw new Error('API '+res.status);
-const t=(await res.json()).content.map(c=>c.text||'').join('');return JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1))}
+const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+MODEL+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:json?{responseMimeType:'application/json'}:{}})});
+const out=await res.json().catch(()=>({}));
+if(!res.ok)throw new Error('Gemini '+res.status+': '+(out.error?.message||'request failed'));
+const t=(out.candidates?.[0]?.content?.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('');
+if(!t)throw new Error('Gemini returned no answer. Try again.');return t}
+async function recognise(data,q){
+const prompt=q?PROMPT.replace('Identify the dish in this photo','Identify the dish named '+JSON.stringify(q)):PROMPT;
+const parts=q?[]:[{inline_data:{mime_type:'image/jpeg',data:data.split(',')[1]}}];
+const t=await gemini([...parts,{text:prompt}],true);return JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1))}
 $('go').onclick=()=>analyse();
 $('find').onclick=()=>{const q=$('q').value.trim();if(!q)return $('q').focus();$('q').value='';cur&&/\?|^(how|can|what|why|is|could|should|do|does|which|when)\b/i.test(q)?ask(q):($('ans').textContent='',analyse(q))};$('q').onkeydown=e=>{if(e.key=='Enter')$('find').click()};
-async function ask(q){const a=$('ans');a.textContent='Thinking…';await ready;
+async function ask(q){const a=$('ans');a.textContent='Thinking…';
 const prompt='Answer briefly in plain text as a careful cooking assistant. Recipe: '+JSON.stringify({...cur,img:undefined})+' Question: '+q;
-try{if(sample){a.textContent=(await sample(prompt)).text;return}
-if(!key){a.textContent='Add your API key under ⚙️ to ask questions.';return}
-const res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-sonnet-5-6',max_tokens:1500,messages:[{role:'user',content:prompt}]})});
-if(!res.ok)throw 0;a.textContent=(await res.json()).content.map(c=>c.text||'').join('')}catch{a.textContent='I couldn’t answer that just now. Try again.'}}
+try{a.textContent=await gemini([{text:prompt}])}catch(e){a.textContent=e.message=='nokey'?'Paste your Gemini API key under ⚙️ first.':e.message}}
 async function analyse(q){const id=++run,img=q?null:photo;$('go').disabled=true;$('msg').textContent='';
 const words=['Analysing spices and ingredients…','Tracing the dish’s home country…','Writing out the recipe…'];let n=0;
 const tick=()=>$('out').innerHTML=`<div class="card" style="text-align:center"><span class="spin">🥘</span><h3>${words[n++%3]}</h3></div>`;tick();$('out').scrollIntoView({behavior:'smooth'});const timer=setInterval(tick,2500);
 try{const r=await recognise(img,q);if(id!=run)return;if(!r.isFood)throw new Error('nofood');
 if(!r.name||!Array.isArray(r.ingredients)||!Array.isArray(r.steps))throw new Error('bad');
 r.servings=+r.servings||2;r.tags=[].concat(r.tags||[]);r.img=img;clearInterval(timer);show(r)}
-catch(e){if(id==run)$('msg').textContent=e.message=='nofood'?'No dish found. Check the name, or try a closer, brighter photo.':e.message=='nokey'?(window.claude?'This view couldn’t connect to Claude. Reload and try again while signed in.':'Add your Anthropic API key under ⚙️ settings, then search again.'):e.code=='not_granted'?'Photo analysis needs your permission. Reload the page and allow it.':e.code=='rate_limited'?'Too many requests or a usage limit was reached. Wait a while, then try again.':'The analysis didn’t finish. Details: '+(e.code||e.name)+' – '+e.message}
+catch(e){if(id==run)$('msg').textContent=e.message=='nofood'?'No dish found. Check the name, or try a clearer photo.':e.message=='nokey'?'Paste your Gemini API key under ⚙️, then try again.':'That didn’t finish. '+e.message}
 finally{clearInterval(timer);$('go').disabled=false;if(id==run&&$('out').querySelector('.spin'))$('out').innerHTML=''}}
 
 function panel(kind){const p=$('panel');if(!p.hidden&&p.dataset.k==kind)return p.hidden=true;p.dataset.k=kind;p.hidden=false;
-if(kind=='set'){p.innerHTML='<h3>Settings</h3><p>Inside Claude, photo analysis needs no key. If you host this file yourself, paste an Anthropic API key. It isn’t saved. For a public site, keep the key on your own server.</p><input type="password" placeholder="API key" autocomplete="off">';const i=p.querySelector('input');i.value=key;i.oninput=()=>key=i.value.trim()}
+if(kind=='set'){p.innerHTML='<h3>Settings</h3><p>Paste your free Gemini API key from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. It stays in this tab only, so paste it again after a reload. Never add it to your GitHub files.</p><input type="password" placeholder="Gemini API key" autocomplete="off">';const i=p.querySelector('input');i.value=key;i.oninput=()=>key=i.value.trim()}
 else{p.innerHTML='<h3>Favourites</h3>'+(favs().length?'':'<p>Save a recipe and it will appear here.</p>');favs().forEach(f=>{const b=document.createElement('button');b.textContent=f.name;b.onclick=()=>{run++;show(f)};p.append(b,' ')})}}
 $('setBtn').onclick=()=>panel('set');$('favBtn').onclick=()=>panel('fav');
 </script></body></html>
